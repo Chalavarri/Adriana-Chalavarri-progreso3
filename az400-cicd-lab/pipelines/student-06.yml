@@ -1,0 +1,135 @@
+trigger: none
+
+pr:
+  autoCancel: true
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  artifactName: sitio-web-student-06
+  componentFile: site/components/student-06.html
+
+stages:
+  - stage: CI
+    displayName: Integración continua
+
+    jobs:
+      - job: ValidateAndPackage
+        displayName: Validar y empaquetar
+
+        steps:
+          - checkout: self
+            clean: true
+
+          - task: Bash@3
+            displayName: Validar archivos obligatorios
+            inputs:
+              targetType: inline
+              script: |
+                set -euo pipefail
+
+                required_files=(
+                  "site/index.html"
+                  "site/css/styles.css"
+                  "site/js/app.js"
+                  "site/components/student-06.html"
+                )
+
+                echo "Verificando archivos obligatorios..."
+
+                for file in "${required_files[@]}"; do
+                  if [ ! -f "$file" ]; then
+                    echo "ERROR: No se encontró el archivo obligatorio: $file"
+                    exit 1
+                  fi
+
+                  if [ ! -s "$file" ]; then
+                    echo "ERROR: El archivo está vacío: $file"
+                    exit 1
+                  fi
+
+                  echo "Correcto: $file"
+                done
+
+                echo "Validación de archivos completada correctamente."
+
+          - task: Bash@3
+            displayName: Validar componente student-06
+            inputs:
+              targetType: inline
+              script: |
+                set -euo pipefail
+
+                component="$(componentFile)"
+
+                echo "Validando el componente $component..."
+
+                article_count=$(grep -Eio '<article([[:space:]][^>]*)?>' "$component" | wc -l | tr -d ' ' || true)
+
+                if [ "$article_count" -eq 0 ]; then
+                  echo "ERROR: El componente no contiene un elemento <article>."
+                  exit 1
+                fi
+
+                if [ "$article_count" -gt 1 ]; then
+                  echo "ERROR: Se encontraron varios elementos <article>."
+                  exit 1
+                fi
+
+                grep -Eqi '</article[[:space:]]*>' "$component" || {
+                  echo "ERROR: El componente no contiene el cierre </article>."
+                  exit 1
+                }
+
+                grep -Eqi '<h2([[:space:]][^>]*)?>' "$component" || {
+                  echo "ERROR: El componente no contiene un título <h2>."
+                  exit 1
+                }
+
+                grep -Eqi '</h2[[:space:]]*>' "$component" || {
+                  echo "ERROR: El componente no contiene el cierre </h2>."
+                  exit 1
+                }
+
+                grep -Eqi '<p([[:space:]][^>]*)?>' "$component" || {
+                  echo "ERROR: El componente no contiene al menos un párrafo <p>."
+                  exit 1
+                }
+
+                grep -qi 'student-06' "$component" || {
+                  echo "ERROR: El identificador no corresponde al estudiante student-06."
+                  exit 1
+                }
+
+                if grep -Eqi '<script([[:space:]>])' "$component"; then
+                  echo "ERROR: El componente contiene una etiqueta <script>."
+                  exit 1
+                fi
+
+                echo "El componente student-06 superó todas las validaciones."
+
+          - task: CopyFiles@2
+            displayName: Preparar archivos del sitio
+            inputs:
+              SourceFolder: $(Build.SourcesDirectory)/site
+              Contents: |
+                **
+              TargetFolder: $(Build.ArtifactStagingDirectory)/site
+              CleanTargetFolder: true
+
+          - task: ArchiveFiles@2
+            displayName: Crear paquete ZIP
+            inputs:
+              rootFolderOrFile: $(Build.ArtifactStagingDirectory)/site
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: $(Build.ArtifactStagingDirectory)/sitio-web-student-06.zip
+              replaceExistingArchive: true
+
+          - publish: $(Build.ArtifactStagingDirectory)/sitio-web-student-06.zip
+            displayName: Publicar artefacto
+            artifact: $(artifactName)
